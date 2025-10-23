@@ -12,7 +12,7 @@ DOCKERFILE="Dockerfile"
 echo "Deploying to ${REMOTE_USER}@${REMOTE_IP}..."
 
 # Copy files to remote
-scp -r "$APP_FILE" "$DOCKERFILE" "${REMOTE_USER}@${REMOTE_IP}:${REMOTE_DIR}"
+scp -r "$APP_FILE" "$DOCKERFILE" "requirements.txt" ".env" "${REMOTE_USER}@${REMOTE_IP}:${REMOTE_DIR}"
 
 # Connect and deploy remotely
 ssh -T "${REMOTE_USER}@${REMOTE_IP}" <<'EOF'
@@ -26,7 +26,7 @@ ssh -T "${REMOTE_USER}@${REMOTE_IP}" <<'EOF'
   docker rm -f hello-writer || true
 
   echo "Starting new container..."
-  docker run -d --name hello-writer -p 8002:8002 -v ~/data:/data hello-writer
+  docker run -d --name hello-writer -p 8002:8002 -v ~/lov/data:/data hello-writer
 
   echo "Deployed successfully."
   docker ps --filter name=hello-writer
