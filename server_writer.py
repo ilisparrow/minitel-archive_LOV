@@ -14,6 +14,31 @@ from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 import os, json, urllib.request, urllib.parse, datetime, random
 from dotenv import load_dotenv
 
+# Custom HTTP handler that blocks access to hidden files (security)
+class SecureHTTPRequestHandler(SimpleHTTPRequestHandler):
+    """HTTP handler that blocks access to hidden files starting with '.'"""
+    def translate_path(self, path):
+        # Get the translated path
+        translated = super().translate_path(path)
+        # Check if any path component starts with '.'
+        rel_path = Path(translated).relative_to(Path.cwd())
+        for part in rel_path.parts:
+            if part.startswith('.'):
+                # Block access to hidden files
+                return None
+        return translated
+
+    def do_GET(self):
+        # Check for hidden files in request path
+        if '/' in self.path:
+            for part in self.path.split('/'):
+                if part.startswith('.'):
+                    self.send_error(403, "Access denied to hidden files")
+                    return
+
+        # Call parent handler
+        super().do_GET()
+
 # Load environment variables from .env file
 load_dotenv()
 
@@ -56,62 +81,40 @@ OPEN_METEO = (
 
 WIDTH, HEIGHT = 36, 14
 
-# === Embedded ASCII art (ASCII only, no Unicode) ===
-ASCII_ART_00 = r"""
-                     #####
-            ##       ######      ##
-          ###########################
-          ###########################
-          ############. .############
-    ##  ##########*.       .*##########  ##
-   ############+.             .+############
-   #########:                     :##########
-    ######                           *#####
-    ######                           *#####
-    ###### .#-      .*#*#*.  #*  .#. *#####
-########## .#-     #.  =  .# .#= .#. ##########
-########## .#-     # .===: #  .#. #  ##########
-########## .#:     #.     .#   .#.#  ##########
-    ###### .#-:---: .*#=##.     :##  *#####
-    ######                           *#####
-    ######                           *#####
-   #########:                     :##########
-   ############+.             .+############
-    ### ##########*.       .*########## ###
-          ############. .############
-          ###########################
-          ###########################
-            ###     ######*     ###
-                     #####
-""".strip("\n")
-
-ASCII_LOGO_ALT = r"""
-▕╯┈▏┈┗┻┻┛┗┻┻┻╮▏ 
-▕╭╮▏╮┈┈┈┈┏━━━╯▏
-▕╰╯▏╯╰┳┳┳┳┳┳╯╭▏ 
-▕┈╭▏╭╮┃┗┛┗┛┃┈╰▏ 
-▕┈╰▏╰╯╰━━━━╯┈┈▏
-"""
-# === Embedded ASCII logo (edit freely; ASCII only) ===
-LOGO_ART = r"""
-                AAAA                
-        AAAAAAAAAAAAAAAAAAAA    
-     AAAAAAAAAA      AAAAAAAAAA       
-   AAAAAAAAAA          AAAAAAAAAA   
-   AAAA                      AAAA   
-   AAAA  A       AA   A   A  AAAA   
- AAAAAA  A     A    A  A  A  AAAAAA 
+# === List of ASCII art (ASCII only, no Unicode) ===
+# Add your own ASCII art here - they will be randomly chosen
+ASCII_ART_LIST = [
+    r"""
+                AAAA
+        AAAAAAAAAAAAAAAAAAAA
+     AAAAAAAAAA      AAAAAAAAAA
+   AAAAAAAAAA          AAAAAAAAAA
+   AAAA                      AAAA
+   AAAA  A       AA   A   A  AAAA
+ AAAAAA  A     A    A  A  A  AAAAAA
 AAAAAAA  A     A    A   A A  AAAAAAA
- AAAAAA  A     A    A     A  AAAAAA 
-   AAAA  AAAAA   AA       A  AAAA   
-  AAAAAAAA                AAAAAAAA  
-     AAAAAAAAAA      AAAAAAAAAA   
-        AAAAAAAAAAAAAAAAAAAA        
-        AAAA   AAAAAA   AAAA        
-                AAAA                
-""".strip("\n")
-# Tip: You can replace the block above with your own ASCII art.
-# Lines can be any width/height; the code will center/crop to 36x14.
+ AAAAAA  A     A    A     A  AAAAAA
+   AAAA  AAAAA   AA       A  AAAA
+  AAAAAAAA                AAAAAAAA
+     AAAAAAAAAA      AAAAAAAAAA
+        AAAAAAAAAAAAAAAAAAAA
+        AAAA   AAAAAA   AAAA
+                AAAA
+""".strip("\n"),
+    r"""
+                  ,-.
+          ,      ( {o\
+          {`"=,___) (`~
+           \  ,_.-   )
+     ~^~^~^`- ~^ ~^ '~^~^~^~
+""".strip("\n"),
+r"""
+                    __o
+                 _ |/<_
+                (_)| (_)
+""".strip("\n"),
+]
+# Tip: Add more ASCII art to this list and they will be randomly chosen
 
 def ascii_only(s: str) -> str:
     # Strip non-ASCII just in case
@@ -199,19 +202,27 @@ def draw_icon(kind):
     return [pad(line) for line in art]
 
 def fetch_weather():
-    url = OPEN_METEO.format(lat=LAT, lon=LON, tz=urllib.parse.quote(TZ))
-    with urllib.request.urlopen(url, timeout=8) as r:
-        data = json.loads(r.read().decode("utf-8"))
-    cur = data["current"]
-    return {
-        "temp": round(cur["temperature_2m"]),
-        "precip": float(cur.get("precipitation", 0.0)),
-        "rain": float(cur.get("rain", 0.0)) + float(cur.get("showers", 0.0)),
-        "snow": float(cur.get("snowfall", 0.0)),
-        "cloud": int(cur.get("cloud_cover", 0)),
-        "wind": round(cur.get("wind_speed_10m", 0)),
-        "wind_dir": int(cur.get("wind_direction_10m", 0)),
-    }
+    try:
+        url = OPEN_METEO.format(lat=LAT, lon=LON, tz=urllib.parse.quote(TZ))
+        with urllib.request.urlopen(url, timeout=8) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        cur = data["current"]
+        return {
+            "temp": round(cur["temperature_2m"]),
+            "precip": float(cur.get("precipitation", 0.0)),
+            "rain": float(cur.get("rain", 0.0)) + float(cur.get("showers", 0.0)),
+            "snow": float(cur.get("snowfall", 0.0)),
+            "cloud": int(cur.get("cloud_cover", 0)),
+            "wind": round(cur.get("wind_speed_10m", 0)),
+            "wind_dir": int(cur.get("wind_direction_10m", 0)),
+        }
+    except Exception as e:
+        print(f"Error fetching weather: {e}")
+        # Return default values so display continues
+        return {
+            "temp": 0, "precip": 0.0, "rain": 0.0, "snow": 0.0,
+            "cloud": 0, "wind": 0, "wind_dir": 0
+        }
 
 def wind_compass(deg):
     dirs = ["N","NE","E","SE","S","SW","W","NW"]
@@ -999,8 +1010,12 @@ def render_weather_panel(city, cond, now_local_str):
     lines = [l1, l2, stats1, stats2] + icon
     return "\n".join(lines[:HEIGHT])
 
-def logo_lines():
-    raw = LOGO_ART.splitlines()
+def format_ascii_art(art_string):
+    """
+    Format any ASCII art string to fit WIDTH x HEIGHT.
+    Centers horizontally and vertically.
+    """
+    raw = art_string.splitlines()
     # Normalize: ASCII-only, replace tabs with 4 spaces, keep leading spaces
     raw = [ascii_only(line).replace("\t", "    ") for line in raw]
     # Width adjust: center each line to WIDTH, cropping if too long
@@ -1023,36 +1038,13 @@ def logo_lines():
         norm = norm[start:start+HEIGHT]
     return norm
 
-def render_logo_panel():
-    return "\n".join(logo_lines())
-
-def ascii_art_00_lines():
-    """Format ASCII_ART_00 embedded in code."""
-    raw = ASCII_ART_00.splitlines()
-
-    # Same processing as logo_lines
-    raw = [ascii_only(line).replace("\t", "    ") for line in raw]
-    norm = []
-    for line in raw:
-        if len(line) <= WIDTH:
-            left = (WIDTH - len(line)) // 2
-            right = WIDTH - len(line) - left
-            norm.append(" " * left + line + " " * right)
-        else:
-            start = (len(line) - WIDTH) // 2
-            norm.append(line[start:start+WIDTH])
-
-    if len(norm) < HEIGHT:
-        pad_top = (HEIGHT - len(norm)) // 2
-        pad_bot = HEIGHT - len(norm) - pad_top
-        norm = ([" " * WIDTH] * pad_top) + norm + ([" " * WIDTH] * pad_bot)
-    elif len(norm) > HEIGHT:
-        start = (len(norm) - HEIGHT) // 2
-        norm = norm[start:start+HEIGHT]
-    return norm
-
-def render_ascii_art_00_panel():
-    return "\n".join(ascii_art_00_lines())
+def render_ascii_art_panel(art_index):
+    """Render ASCII art from the list by index."""
+    if 0 <= art_index < len(ASCII_ART_LIST):
+        return "\n".join(format_ascii_art(ASCII_ART_LIST[art_index]))
+    else:
+        # Fallback to empty panel
+        return "\n".join([" " * WIDTH for _ in range(HEIGHT)])
 
 def render_alert_panel(show_text=True):
     """
@@ -1172,6 +1164,11 @@ def writer_loop():
         now_ts = time()
         panel = None
 
+        # Always refresh weather data periodically (moved here to ensure we have data)
+        if now_ts - last_weather_fetch > WEATHER_REFRESH_SECONDS:
+            cond = fetch_weather()
+            last_weather_fetch = now_ts
+
         try:
             # === Check for new messages every minute ===
             if mm_token and MATTERMOST_CHANNEL_ID:
@@ -1196,17 +1193,21 @@ def writer_loop():
 
             # === Display Logic ===
 
-            # Priority 1: Show blinking ALERT if new message just arrived
+            # Priority 1: Show ALERT briefly when new message arrives
             if showing_alert:
                 elapsed = now_ts - alert_start
                 if elapsed < ALERT_BLINK_DURATION:
-                    # Blink: alternate between ALERT and black every second
-                    show_text = int(elapsed) % 5 == 0
-                    panel = render_alert_panel(show_text)
+                    # Show static ALERT text
+                    panel = render_alert_panel(show_text=True)
                 else:
                     # Alert period over, start showing message
                     showing_alert = False
                     message_display_start = now_ts
+                    # Show message immediately
+                    panel = render_message_panel(
+                        current_message["username"],
+                        current_message["message"]
+                    )
 
             # Priority 2: Show message if within 15-minute display window
             elif current_message and (now_ts - message_display_start < MESSAGE_DISPLAY_SECONDS):
@@ -1225,34 +1226,40 @@ def writer_loop():
 
                 # Check if we need to pick a new panel (every 15 minutes)
                 if current_panel_choice is None or (now_ts - current_panel_start > NORMAL_ROTATION_SECONDS):
-                    # Randomly choose: 0=weather, 1=logo, 2=ascii_art_00
-                    current_panel_choice = random.choice([0, 1, 2])
+                    # Randomly choose: 0=weather, 1+ = ASCII art from list
+                    # Total choices = 1 (weather) + len(ASCII_ART_LIST) (ASCII art pieces)
+                    total_choices = 1 + len(ASCII_ART_LIST)
+                    current_panel_choice = random.randint(0, total_choices - 1)
                     current_panel_start = now_ts
-                    panel_names = ["weather", "logo", "ASCII art"]
-                    print(f"Normal rotation: displaying {panel_names[current_panel_choice]} for 15 minutes")
 
-                # Refresh weather data periodically
-                if now_ts - last_weather_fetch > WEATHER_REFRESH_SECONDS:
-                    cond = fetch_weather()
-                    last_weather_fetch = now_ts
+                    if current_panel_choice == 0:
+                        print(f"Normal rotation: displaying weather for 15 minutes")
+                    else:
+                        art_index = current_panel_choice - 1
+                        print(f"Normal rotation: displaying ASCII art #{art_index + 1} for 15 minutes")
 
                 # Render the chosen panel
                 ts = datetime.datetime.now().strftime("%d/%m %H:%M")
                 if current_panel_choice == 0:
                     panel = render_weather_panel(CITY, cond, ts)
-                elif current_panel_choice == 1:
-                    panel = render_logo_panel()
-                else:  # current_panel_choice == 2
-                    panel = render_ascii_art_00_panel()
+                else:
+                    # ASCII art from list (index = current_panel_choice - 1)
+                    art_index = current_panel_choice - 1
+                    panel = render_ascii_art_panel(art_index)
 
             # === Write panel to file ===
-            if panel:
-                # Ensure exactly WIDTH x HEIGHT and ASCII-only
-                lines = panel.splitlines()
-                lines = [pad(line) for line in lines[:HEIGHT]]
-                if len(lines) < HEIGHT:
-                    lines += [" " * WIDTH] * (HEIGHT - len(lines))
-                FILE.write_text("\n".join(lines) + "\n")
+            # Ensure panel is always set - if None, use default weather panel
+            if panel is None:
+                print("Warning: panel is None, using default weather display")
+                ts = datetime.datetime.now().strftime("%d/%m %H:%M")
+                panel = render_weather_panel(CITY, cond, ts)
+
+            # Ensure exactly WIDTH x HEIGHT and ASCII-only
+            lines = panel.splitlines()
+            lines = [pad(line) for line in lines[:HEIGHT]]
+            if len(lines) < HEIGHT:
+                lines += [" " * WIDTH] * (HEIGHT - len(lines))
+            FILE.write_text("\n".join(lines) + "\n")
 
         except Exception as e:
             # Minimal ASCII fallback
@@ -1277,9 +1284,14 @@ if __name__ == "__main__":
         Thread(target=schedule_nightly_archive, daemon=True).start()
         print(f"Archive enabled: will archive at {ARCHIVE_TIME} to {ARCHIVE_DIR}")
 
-    # Serve DATA_DIR
+    # Serve DATA_DIR with secure handler (blocks access to .hidden files)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     os.chdir(DATA_DIR)
-    httpd = ThreadingHTTPServer(("0.0.0.0", PORT), SimpleHTTPRequestHandler)
+    httpd = ThreadingHTTPServer(("0.0.0.0", PORT), SecureHTTPRequestHandler)
     print(f"Writing to {FILE.resolve()} and serving {DATA_DIR} on http://0.0.0.0:{PORT}")
+    print("Security: Hidden files (starting with '.') are blocked from HTTP access")
     httpd.serve_forever()
+
+
+
+
