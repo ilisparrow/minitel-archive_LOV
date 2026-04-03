@@ -2,8 +2,7 @@
 set -e
 
 # --- CONFIG ---
-REMOTE_USER="ubuntu"
-REMOTE_IP="151.80.56.127"
+set -a; source .env; set +a
 REMOTE_DIR="~/lov"
 APP_FILE="server_writer.py"
 DOCKERFILE="Dockerfile"
@@ -11,13 +10,20 @@ DOCKERFILE="Dockerfile"
 # --- DEPLOY ---
 echo "Deploying to ${REMOTE_USER}@${REMOTE_IP}..."
 
+# Create production .env (comment out local paths)
+echo "Creating production .env..."
+sed 's/^DATA_DIR=/#DATA_DIR=/g; s/^ARCHIVE_DIR=.*data\/archive/#ARCHIVE_DIR=.\/data\/archive/g; /^REMOTE_USER=/d; /^REMOTE_IP=/d' .env > .env.prod
+
 # Copy files to remote
-scp -r "$APP_FILE" "$DOCKERFILE" "requirements.txt" ".env" "${REMOTE_USER}@${REMOTE_IP}:${REMOTE_DIR}"
+scp -r "$APP_FILE" "$DOCKERFILE" "requirements.txt" ".env.prod" "${REMOTE_USER}@${REMOTE_IP}:${REMOTE_DIR}"
 
 # Connect and deploy remotely
 ssh -T "${REMOTE_USER}@${REMOTE_IP}" <<'EOF'
   set -e
   cd ~/lov
+
+  # Use production .env
+  mv .env.prod .env
 
   echo "Building image..."
   docker build -t lov_archive_minitel .
